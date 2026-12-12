@@ -324,6 +324,28 @@ class ErrorTest(unittest.TestCase):
         fake.fail = None
         adapter.search("linden", NEAR)  # die Suche geht gleich weiter
 
+    def test_old_stop_id_falls_back_to_position(self):
+        """Nach einem Fahrplanwechsel kennt Transitous gespeicherte IDs nicht mehr: Suche über die Lage."""
+        fake = FakeTransitous()
+        original = fake.__call__
+
+        def unknown_ids(url, headers, body):
+            if "demo_hbf" in url:
+                fake.calls.append((urlparse(url).path, {}))
+                raise HTTPError("u", 404, "Not Found", {}, BytesIO())
+            return original(url, headers, body)
+
+        adapter = _adapter(unknown_ids)
+        [walk] = adapter.journeys(HOME, HBF, "walk", DAY)
+        self.assertEqual(walk.legs[-1].destination, "Musterstadt Hbf")
+        self.assertEqual([q.get("toPlace") for q in fake.plans()], [None, "50.0,10.0"])
+
+    def test_unknown_position_stays_an_error(self):
+        fake = FakeTransitous(fail=HTTPError("u", 404, "Not Found", {}, BytesIO()))
+        with self.assertRaisesRegex(JourneyError, "Fehler 404"):
+            _adapter(fake).journeys(HOME, Place("", "Irgendwo", "address", 50.2, 10.2), "walk", DAY)
+        self.assertEqual(len(fake.plans()), 1)
+
     def test_daily_limit(self):
         fake, clock, today = FakeTransitous(), Clock(), [date(2030, 3, 5)]
         adapter = _adapter(fake, clock, today=lambda: today[0])

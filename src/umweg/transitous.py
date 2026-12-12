@@ -75,6 +75,10 @@ class _Batch:
     journeys: tuple[Journey, ...]
 
 
+class _NotFound(JourneyError):
+    """Transitous kennt einen Ort nicht (404), etwa eine Haltestellen-ID aus einem alten Fahrplan."""
+
+
 class TransitousJourneys:
     """`JourneyPort` mit Transitous."""
 
@@ -224,20 +228,31 @@ class TransitousJourneys:
     # --- Abfragen ------------------------------------------------------------------------
 
     @staticmethod
-    def _where(place: Place) -> str:
+    def _where(place: Place, by_id: bool = True) -> str:
         """Haltestellen über ihre ID (MOTIS kennt dann die Gleise), sonst über die Lage."""
-        if place.kind in ("stop", "station") and place.id:
+        if by_id and place.kind in ("stop", "station") and place.id:
             return place.id
         return f"{place.latitude},{place.longitude}"
 
     def _plan(self, origin: Place, destination: Place, depart: datetime, extra: dict) -> dict:
-        params = {
-            "fromPlace": self._where(origin),
-            "toPlace": self._where(destination),
-            "time": self._aware(depart).isoformat(),
-            "language": "de",
-        } | extra
-        data = self._get("/api/v5/plan", params)
+        def params(by_id: bool) -> dict:
+            return {
+                "fromPlace": self._where(origin, by_id),
+                "toPlace": self._where(destination, by_id),
+                "time": self._aware(depart).isoformat(),
+                "language": "de",
+            } | extra
+
+        first = params(by_id=True)
+        try:
+            data = self._get("/api/v5/plan", first)
+        except _NotFound:
+            # Die IDs enthalten den Namen des Fahrplans (z. B. "…-2026_de:…"). Mit einem neuen Fahrplan
+            # kennt Transitous gespeicherte IDs (Favoriten, letzte Orte) nicht mehr: dann über die Lage.
+            fallback = params(by_id=False)
+            if fallback == first:
+                raise
+            data = self._get("/api/v5/plan", fallback)
         if not isinstance(data, dict):
             raise JourneyError("Unerwartete Antwort von Transitous")
         return data
@@ -259,7 +274,8 @@ class TransitousJourneys:
             if error.code != 429 and error.code < 500:
                 # Die Anfrage selbst passte nicht (z. B. Start und Ziel am selben Punkt): keine Pause,
                 # sonst scheitert danach eine Minute lang auch jede Suche.
-                raise JourneyError(f"Transitous antwortet mit Fehler {error.code}") from None
+                kind = _NotFound if error.code == 404 else JourneyError
+                raise kind(f"Transitous antwortet mit Fehler {error.code}") from None
             message = ("Zu viele Anfragen an Transitous, bitte später noch einmal" if error.code == 429
                        else f"Transitous antwortet mit Fehler {error.code}")
         except (OSError, ValueError) as error:
