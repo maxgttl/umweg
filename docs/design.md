@@ -72,6 +72,8 @@ Textfarbe, Ecken 4 px, der Hauptknopf voll in Textfarbe. Farbe bleibt für Bedeu
   Verspätung (ab 3 Minuten) und Ausfall.
 - Echte Icons (Linien, 1.6px) statt Zeichen. Runde Knöpfe 32px auf dem Mac, Tippflächen auf
   dem iPhone mindestens 44px.
+- Auf dem Handy wie eine App: Die Seite scrollt, zoomt aber nicht (weder zwei Finger noch Doppeltipp),
+  nur die Karte. Felder haben dort 16 px Schrift, sonst zoomt iOS beim Antippen hinein.
 - Text hält 4.5:1 Kontrast, in beiden Modi.
 - Demo-Daten sind sichtbar als "Demo-Daten" gekennzeichnet.
 - Lade- und Fehlerzustände jedes Abschnitts sichtbar machen.

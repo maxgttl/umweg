@@ -5,7 +5,15 @@
   padding: 0;
 }
 
+/* Wie eine App: Wischen scrollt, aber kein Zoomen mit zwei Fingern oder Doppeltipp
+   (die Karte zoomt weiter selbst). Nichts ragt seitlich heraus, also verrutscht die Seite nicht. */
+html {
+  touch-action: pan-x pan-y;
+  overflow-x: clip;
+}
+
 body {
+  overflow-x: clip;
   background: var(--bg);
   color: var(--text);
   font: 15px/1.45 var(--font);
@@ -22,6 +30,15 @@ textarea {
 
 button {
   cursor: pointer;
+}
+
+/* iOS zoomt beim Antippen in jedes Feld mit Schrift unter 16 px hinein und bleibt dann verzogen. */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
 }
 
 button:disabled {
