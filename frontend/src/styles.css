@@ -1034,6 +1034,19 @@ code {
   color: var(--accent);
 }
 
+/* Nur im Laufschritt: orange wie andere Hinweise, auch wenn gewählt */
+.timeline .tag[data-rush],
+.timeline > button[aria-pressed="true"] .tag[data-rush] {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+/* Start an der Haltestelle statt am Standort */
+.at-stop {
+  margin: var(--space-2) 0 0;
+  font-size: 13px;
+}
+
 .missing-ways {
   display: flex;
   flex-wrap: wrap;

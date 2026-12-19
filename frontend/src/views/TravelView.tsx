@@ -145,15 +145,15 @@ export function TravelView({ reload, theme, active, demoLocation }: Props) {
   const from = info?.origin ?? draft.from ?? (route || (draft.to && isHere(draft.to)) ? null : here);
   const to = info?.destination ?? draft.to;
 
-  // Neuer Standort (erst ab 100 m, siehe useLocation):
+  // Neuer Standort (erst ab 30 m, siehe useLocation):
   const followed = useRef(0);
   useEffect(() => {
     if (!here) return;
     // Ziel schon gewählt, Standort kommt erst danach: gleich suchen.
     if (!route && !draft.from && draft.to && !isHere(draft.to)) return setRoute({ from: here, to: draft.to });
-    // Unterwegs: Steht "Mein Standort" in der Strecke, gilt der neue (ab FOLLOW_METERS, höchstens alle
-    // zwei Minuten, sonst fragt eine Fahrt in der Straßenbahn Transitous ständig neu). Reiter und Blättern bleiben.
-    const moved = route && Date.now() - followed.current >= 120_000 && followHere(route, here);
+    // Unterwegs: Steht "Mein Standort" in der Strecke, gilt der neue (ab FOLLOW_METERS, höchstens einmal
+    // pro Minute, sonst fragt eine Fahrt in der Straßenbahn Transitous ständig neu). Reiter und Blättern bleiben.
+    const moved = route && Date.now() - followed.current >= 60_000 && followHere(route, here);
     if (moved) {
       followed.current = Date.now();
       setRouteState(moved);
@@ -386,6 +386,11 @@ function Journeys({ data, mode, shift, onShift, base, theme, active }: JourneysP
                 onPick={(journey) => setPicked(id(journey))}
                 now={now}
               />
+            )}
+            {data.start_stop && (
+              <p className="sub at-stop">
+                Ab Haltestelle {data.start_stop.name}, {data.start_stop.meters} m von dir
+              </p>
             )}
             {data.missing.length > 0 && (
               <p className="missing-ways sub">

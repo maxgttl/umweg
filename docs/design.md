@@ -47,8 +47,11 @@ Solange keine Strecke gewählt ist (Mockups A und B kombiniert):
   Die Standort-Symbole sind blau.
 - Der Standort wird erst nach einem Tipp erfragt, danach beim Öffnen von selbst. Er wird nie
   gespeichert. Ist "Von" leer, gilt er. Solange die App offen ist, läuft er mit (im Hintergrund nicht);
-  ein neuer gilt erst ab 100 m. Steht "Mein Standort" in der Strecke, sucht umweg ab 300 m von dort neu,
-  höchstens alle zwei Minuten (Anfragen an Transitous sind begrenzt).
+  mit GPS. Ein neuer gilt ab 30 m, eine genaue Ortung ersetzt eine grobe (über 100 m ungenau) sofort.
+  Steht "Mein Standort" in der Strecke, sucht umweg ab 75 m von dort neu, höchstens einmal pro Minute
+  (Anfragen an Transitous sind begrenzt).
+- Steht man höchstens 80 m neben einer Haltestelle, sucht umweg Bahn und Bus ab dieser Haltestelle,
+  ohne Fußweg dorthin; über dem Ablauf steht klein "Ab Haltestelle Lindenallee, 40 m von dir".
 - Ein Tipp auf einen Favoriten oder letzten Ort zeigt gleich die Verbindung dorthin; "‹ Start" führt zurück.
 - Favoriten: nur das Liniensymbol in Textfarbe, ohne Kachel und Farbe. Zum Hinzufügen ein blaues Plus.
   "Favorit hinzufügen" fragt Ort, Name und Symbol; unter "Bearbeiten" ändert ein Tipp auf die Zeile
@@ -120,6 +123,12 @@ Leitfrage: Was brauche ich in diesem Moment? Jede Ansicht zeigt nur das.
       die anderen blasser. Ein Klick wählt eine andere Verbindung.
     - Vorschlag: früheste Ankunft, bei Gleichstand spätestes Losgehen. Er trägt "Am schnellsten da";
       ist eine andere Verbindung kürzer unterwegs, trägt sie "Kürzeste Fahrt".
+    - Fährt eine Verbindung nicht mehr heute, steht der Tag vor der Zeit ("Mo 21.12. 05:33") und oben statt
+      "in 36 Std" der Tag. Zur ersten Haltestelle rechnet umweg bis 45 Min zu Fuß (Transitous sonst nur 15).
+    - Im Laufschritt: Eine Verbindung, die man gehend nicht mehr schafft, joggend (halbe Zeit für den
+      ersten Fußweg) aber schon, steht ganz oben mit der orangen Marke "Nur im Laufschritt", aber nur, wenn
+      sie früher ankommt als alles andere. Oben "Loslaufen, joggend", im Ablauf "2 Min joggen bis …".
+      Sie ist nie der Vorschlag.
   - "Alle" vergleicht die durchgehenden Verbindungen mit zu Fuß und Rad. Arten ohne Treffer stehen klein darunter.
   - "Später" blättert stundenweise. Früher als jetzt gibt es nur bei der Zugtafel.
   - Verspätung aus der Echtzeit (Transitous): Ab 3 Minuten stehen die Zeiten rot (im Zeitstrahl, groß

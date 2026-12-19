@@ -1,6 +1,14 @@
+import { dayName, dayOf } from "./when";
+
 // Einmal gebaut statt bei jedem Aufruf (toLocaleTimeString baut sonst jedes Mal einen neuen Formatierer)
 const TIME = new Intl.DateTimeFormat("de-DE", { hour: "2-digit", minute: "2-digit" });
 export const clock = (iso: string) => TIME.format(new Date(iso));
+
+/** Ein anderer Tag als heute: "morgen" oder "Mo 21.12."; heute: null */
+export function otherDay(iso: string, now: Date): string | null {
+  const name = dayName(dayOf(new Date(iso)), now);
+  return name === "heute" ? null : name;
+}
 
 /** Minuten bis zu einem Zeitpunkt (abgerundet, negativ = vorbei). */
 const minutesUntil = (iso: string, now: Date) =>
@@ -9,6 +17,9 @@ const minutesUntil = (iso: string, now: Date) =>
 /** "jetzt", "in 8 Min", "in 1 Std 5 Min" */
 export function countdown(iso: string, now: Date): string {
   const minutes = minutesUntil(iso, now);
+  // Weit weg und nicht mehr heute: Der Tag sagt mehr als "in 36 Std" (kurz nach Mitternacht nicht).
+  const day = minutes >= 6 * 60 ? otherDay(iso, now) : null;
+  if (day) return day;
   return minutes <= 0 ? "jetzt" : `in ${minutesText(minutes)}`;
 }
 

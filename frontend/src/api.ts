@@ -128,6 +128,8 @@ export type Journey = {
   /** Verspätung der ersten bzw. Ankunft der letzten Fahrt in Minuten; null = keine Echtzeit */
   delay: number | null;
   arrival_delay: number | null;
+  /** Nur im Laufschritt zu schaffen: Der erste Fußweg ist joggend gerechnet. */
+  rush?: boolean;
   legs: JourneyLeg[];
 };
 
@@ -144,8 +146,10 @@ export type JourneysResponse = {
   /** Nur bei "Alle": Arten ohne Verbindung, mit Grund */
   missing: { mode: JourneyMode; reason: string }[];
   error: string | null;
+  /** Steht "Mein Standort" an einer Haltestelle, beginnt die Suche dort (ohne Fußweg) */
+  start_stop?: { name: string; meters: number } | null;
   /** Nur bei der Frage nach den Reitern (`loadTabs`): gleich die Verbindungen des ersten Reiters */
-  first?: Pick<JourneysResponse, "journeys" | "best" | "missing" | "error"> & { mode: JourneyMode };
+  first?: Pick<JourneysResponse, "journeys" | "best" | "missing" | "error" | "start_stop"> & { mode: JourneyMode };
 };
 
 /** Von und Nach: zwei Orte aus der Suche. */

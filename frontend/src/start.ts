@@ -2,7 +2,8 @@
 import type { JourneyPlace, JourneyRoute } from "./api";
 import { isHere } from "./places";
 
-export type Position = { latitude: number; longitude: number };
+/** `accuracy`: wie genau (Meter, wie der Browser sie meldet); fehlt bei erfundenen Positionen. */
+export type Position = { latitude: number; longitude: number; accuracy?: number };
 
 /** Der Standort als Ort für die Suche; gerundet auf etwa 10 m. */
 export function herePlace({ latitude, longitude }: Position): JourneyPlace {
@@ -12,7 +13,10 @@ export function herePlace({ latitude, longitude }: Position): JourneyPlace {
 }
 
 /** Erst ab dieser Strecke (Meter) gilt man als woanders: Der Standort springt sonst ständig um ein paar Meter. */
-const MOVED_METERS = 100;
+const MOVED_METERS = 30;
+
+/** Ungenauer als das (Meter) ist eine grobe Ortung über WLAN oder Mobilfunk. */
+export const COARSE_METERS = 100;
 
 /** Luftlinie in Metern (für kurze Strecken genau genug). */
 export function meters(a: Position, b: Position): number {
@@ -26,8 +30,20 @@ export function meters(a: Position, b: Position): number {
 export const movedFar = (before: Position | null, now: Position, limit = MOVED_METERS) =>
   !before || meters(before, now) >= limit;
 
+const coarse = (position: Position) => (position.accuracy ?? 0) > COARSE_METERS;
+
+/**
+ * Soll eine neue Ortung gelten? Eine genaue ersetzt eine grobe sofort, eine grobe nie eine genaue
+ * (das GPS braucht nach dem Öffnen ein paar Sekunden); sonst erst ab `MOVED_METERS`.
+ */
+export function betterPosition(before: Position | null, now: Position): boolean {
+  if (!before) return true;
+  if (coarse(now) !== coarse(before)) return coarse(before);
+  return movedFar(before, now);
+}
+
 /** Eine gefundene Strecke ab "Mein Standort" wird erst ab dieser Strecke (Meter) neu gesucht. */
-export const FOLLOW_METERS = 300;
+export const FOLLOW_METERS = 75;
 
 /** Steht ein alter Standort (mehr als `FOLLOW_METERS` entfernt) in der Strecke, gilt jetzt der neue; sonst null. */
 export function followHere(route: JourneyRoute, here: JourneyPlace): JourneyRoute | null {

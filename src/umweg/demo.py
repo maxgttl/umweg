@@ -5,7 +5,8 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 
 from umweg.config import Location
-from umweg.journey import MODES, TRAIN, Halt, Journey, JourneyError, Leg, distance_km, latest_arriving
+from umweg.journey import (MODES, RUN_AHEAD, TRAIN, Halt, Journey, JourneyError, Leg, distance_km, latest_arriving,
+                           rushed)
 from umweg.journey import Place as JourneyPlace
 from umweg.trains import Connection, Station, TrainError, upcoming
 from umweg.transit import Line, Network, Point, Stop
@@ -129,7 +130,7 @@ class DemoTransit:
 
 
 # Erfundener Standort im Demo-Modus: im Osten der Demo-Stadt, nahe der Lindenallee
-DEMO_DOORSTEP = Location("Mein Standort", *_shifted(HOME, 1400, 780))
+DEMO_DOORSTEP = Location("Mein Standort", *_shifted(HOME, 1330, 480))  # gut 40 m: man steht an der Haltestelle
 # Erfundene Bahnhöfe außerhalb (Name, Meter östlich, Meter nördlich der Ortsmitte)
 _DEMO_FAR = {"Beispielburg": (3000, 28000), "Testhausen Mitte": (9500, -1500), "Flughafen Muster": (-4000, -19000)}
 # Erfundene Adressen (Name, Meter östlich, Meter nördlich)
@@ -167,6 +168,10 @@ class DemoJourneys:
         found = [p for p in self.places if all(word in p.name.casefold() for word in words)]
         return sorted(found, key=lambda p: distance_km(p, near))
 
+    def nearest_stop(self, near: JourneyPlace) -> JourneyPlace | None:
+        stops = [p for p in self.places if p.kind in ("stop", "station")]
+        return min(stops, key=lambda stop: distance_km(stop, near), default=None)
+
     def journeys(self, origin: JourneyPlace, destination: JourneyPlace, mode: str, depart: datetime,
                  arrive: bool = False) -> list[Journey]:
         if mode not in (*MODES, "all", TRAIN):
@@ -183,6 +188,12 @@ class DemoJourneys:
             return self._board_trains(origin, destination, depart)
         if mode == "tram" and not (self._in_city(origin) and self._in_city(destination)):
             raise JourneyError(f"Keine Straßenbahn nach {destination.name}")
+        found = self._next(origin, destination, mode, depart)
+        # Wie bei Transitous: Was gerade "weg" ist, schafft man vielleicht joggend noch.
+        rush = rushed(self._next(origin, destination, mode, depart - RUN_AHEAD), found, depart)
+        return ([rush] if rush else []) + found
+
+    def _next(self, origin: JourneyPlace, destination: JourneyPlace, mode: str, depart: datetime) -> list[Journey]:
         found: dict[datetime, Journey] = {}
         start = depart
         for _ in range(20):  # die nächsten vier verschiedenen Verbindungen
@@ -199,10 +210,10 @@ class DemoJourneys:
 
     def _arriving(self, origin: JourneyPlace, destination: JourneyPlace, mode: str, by: datetime) -> list[Journey]:
         """Ankunft bis `by`: von früher an alle Verbindungen sammeln, dann die letzten passenden."""
-        longest = max(j.arrive - j.leave for j in self.journeys(origin, destination, mode, by))
+        longest = max(j.arrive - j.leave for j in self.journeys(origin, destination, mode, by) if not j.rush)
         start, seen = by - longest - timedelta(hours=1), {}
         while start <= by:
-            batch = self.journeys(origin, destination, mode, start)
+            batch = [j for j in self.journeys(origin, destination, mode, start) if not j.rush]
             for journey in batch:
                 seen.setdefault((journey.leave, journey.arrive), journey)
             start = max(j.leave for j in batch) + timedelta(minutes=1)

@@ -9,7 +9,8 @@ from fastapi.testclient import TestClient
 from umweg.api import Sources, create_app
 from umweg.config import Location
 from umweg.demo import DEMO_DOORSTEP, DemoJourneys, DemoTrains
-from umweg.journey import Halt, Journey, JourneyError, Leg, Place, best, distance_km, fitting_modes, latest_arriving, same_train
+from umweg.journey import (Halt, Journey, JourneyError, Leg, Place, best, distance_km, fitting_modes, latest_arriving,
+                           rushed, same_train)
 from umweg.station_list import search as station_search
 from umweg.trains import Connection, Station
 
@@ -76,6 +77,39 @@ class CoreTest(unittest.TestCase):
     def test_transfers(self):
         two = Journey("all", (_journey(30, 40).legs[0], _journey(42, 50).legs[0]))
         self.assertEqual((two.transfers, _journey(30, 40).transfers), (1, 0))
+
+
+def _walk_then_ride(walk_minutes, ride_minute, arrive_minute):
+    """Erst `walk_minutes` zu Fuß, die Bahn fährt `ride_minute` nach der vollen Stunde."""
+    base = NOW.replace(minute=0)
+    ride = Leg("tram", base + timedelta(minutes=ride_minute), base + timedelta(minutes=arrive_minute), "Halt", "B",
+               ((50.0, 10.0), (50.1, 10.0)), line="1")
+    walk = Leg("walk", ride.start - timedelta(minutes=walk_minutes), ride.start, "Start", "Halt",
+               ((50.0, 10.0), (50.0, 10.0)))
+    return Journey("all", (walk, ride))
+
+
+class RushTest(unittest.TestCase):
+    """NOW ist 7:30. Joggend dauert der erste Fußweg halb so lang."""
+
+    def test_reachable_when_running(self):
+        gone = _walk_then_ride(8, 34, 50)  # gehend um 7:26 los, joggend 4 Min: 7:34 passt genau
+        later = _walk_then_ride(8, 44, 60)
+        rush = rushed([gone, later], [later], NOW)
+        self.assertTrue(rush.rush)
+        self.assertEqual((rush.leave, rush.legs[0].minutes, rush.legs[1].start), (NOW, 4, gone.legs[1].start))
+        self.assertIs(best([rush, later], NOW), later)  # der Vorschlag bleibt eine, die man gehend schafft
+
+    def test_too_far_even_running(self):
+        gone = _walk_then_ride(8, 33, 50)  # joggend erst 7:34 da, die Bahn fährt 7:33
+        self.assertIsNone(rushed([gone], [], NOW))
+
+    def test_only_if_it_arrives_earlier(self):
+        gone = _walk_then_ride(8, 34, 70)  # schneller da wäre man mit der nächsten
+        self.assertIsNone(rushed([gone], [_walk_then_ride(8, 44, 60)], NOW))
+
+    def test_not_without_a_walk_first(self):
+        self.assertIsNone(rushed([_journey(28, 50)], [], NOW))
 
 
 def _train(line, minute):
@@ -188,6 +222,9 @@ class FakeJourneys:
         self.calls.append(("search", text))
         return [p for p in self.PLACES if text.casefold() in p.name.casefold()]
 
+    def nearest_stop(self, near):
+        return min((p for p in self.PLACES if p.kind in ("stop", "station")), key=lambda p: distance_km(p, near))
+
     def journeys(self, origin, destination, mode, depart, arrive=False):
         self.calls.append((mode, origin.id, destination.id))
         self.asked.append((depart, arrive))
@@ -255,6 +292,24 @@ class JourneysApiTest(unittest.TestCase):
         self.assertEqual(data["first"]["mode"], "all")
         self.assertEqual([j["mode"] for j in data["first"]["journeys"]], ["all", "walk", "bike"])
         self.assertEqual(data["journeys"], [])  # die Reiter-Antwort selbst bleibt leer
+
+    def test_start_at_the_stop_you_stand_at(self):
+        """Mein Standort gut 30 m neben der Lindenallee: Bahn ab der Haltestelle, zu Fuß und Rad vom Standort."""
+        fake = FakeJourneys()
+        here = _where("here:50.0103,10.0", "Mein Standort", "address", 50.0103)
+        data = _client(fake).post("/api/journeys", json={"origin": here, "destination": PLACES["p_far"],
+                                                         "mode": "all"}).json()
+        self.assertEqual(sorted(fake.calls), sorted([("all", "p_linden", "p_far")]))
+        self.assertEqual(data["start_stop"], {"name": "Lindenallee", "meters": 33})
+        self.assertEqual(data["origin"]["name"], "Mein Standort")  # im Feld bleibt der Standort
+
+    def test_too_far_from_the_stop_walks_there(self):
+        fake = FakeJourneys()
+        here = _where("here:50.0127,10.0", "Mein Standort", "address", 50.0127)  # 300 m daneben
+        data = _client(fake).post("/api/journeys", json={"origin": here, "destination": PLACES["p_far"],
+                                                         "mode": "all"}).json()
+        self.assertEqual(fake.calls, [("all", "here:50.0127,10.0", "p_far")])
+        self.assertIsNone(data["start_stop"])
 
     def test_no_first_for_the_train_board(self):
         data = _go(_client(FakeJourneys()), "p_hbf", "p_far", first=True).json()

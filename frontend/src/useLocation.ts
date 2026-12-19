@@ -1,12 +1,12 @@
 // Standort des Geräts: erst nach einem Tipp, danach beim Öffnen von selbst. Gespeichert wird nur,
 // dass er erlaubt ist, nie die Position.
 //
-// Solange die App sichtbar ist, verfolgt der Browser den Standort (`watchPosition`). Ein neuer gilt
-// erst ab 100 m (`movedFar` in start.ts): So springt er nicht um ein paar Meter hin und her. Eine Verbindung
-// ab "Mein Standort" sucht die Ansicht erst ab 300 m neu (`followHere`). Im Hintergrund ruht alles (Akku).
+// Solange die App sichtbar ist, verfolgt der Browser den Standort (`watchPosition`, mit GPS). Ein neuer gilt
+// erst ab 30 m, eine genaue Ortung ersetzt eine grobe sofort (`betterPosition` in start.ts). Eine Verbindung
+// ab "Mein Standort" sucht die Ansicht ab 75 m neu (`followHere`). Im Hintergrund ruht alles (Akku).
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { JourneyPlace } from "./api";
-import { type Position, herePlace, movedFar } from "./start";
+import { type Position, betterPosition, herePlace } from "./start";
 
 // Alter Name bleibt, sonst fragt die App wieder neu.
 const KEY = "route.locate";
@@ -37,8 +37,8 @@ export function useLocation(demo: Position | undefined) {
   const found = useCallback((position: Position) => {
     setState("idle");
     keep(true);
-    if (!movedFar(last.current, position)) return;
-    last.current = { latitude: position.latitude, longitude: position.longitude };
+    if (!betterPosition(last.current, position)) return;
+    last.current = { latitude: position.latitude, longitude: position.longitude, accuracy: position.accuracy };
     setHere(herePlace(position));
   }, []);
 
@@ -66,7 +66,8 @@ export function useLocation(demo: Position | undefined) {
         // Kurz kein Signal (Tunnel): den letzten Standort behalten
         if (!last.current) setState("failed");
       },
-      { timeout: 15_000, maximumAge: 30_000 },
+      // GPS statt nur WLAN und Mobilfunk: an der Haltestelle zählen ein paar Dutzend Meter.
+      { enableHighAccuracy: true, timeout: 15_000, maximumAge: 10_000 },
     );
   }, [demo, found, stop]);
 

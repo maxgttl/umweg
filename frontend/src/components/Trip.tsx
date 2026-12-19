@@ -1,6 +1,6 @@
 import { type ReactNode, Suspense, lazy, useState } from "react";
 import type { Journey, JourneyLeg, JourneyMode } from "../api";
-import { clock, countdown, duration } from "../format";
+import { clock, countdown, duration, otherDay } from "../format";
 import { type SimStop, prefersCalm, useJourneySim } from "../simulation";
 import type { Theme } from "../theme";
 import { HaltStrip } from "./HaltStrip";
@@ -58,8 +58,8 @@ function appleMaps(journey: Journey) {
 }
 
 /** Eine Linie im Ablauf: Pille, Richtung, Zahl der Halte und darunter die Halte als Achse. */
-export function LegLine({ leg, current }: { leg: JourneyLeg; current: number | null }) {
-  if (leg.mode === "walk") return <>{leg.minutes} Min zu Fuß bis {leg.to}</>;
+export function LegLine({ leg, current, rush = false }: { leg: JourneyLeg; current: number | null; rush?: boolean }) {
+  if (leg.mode === "walk") return <>{leg.minutes} Min {rush ? "joggen" : "zu Fuß"} bis {leg.to}</>;
   if (leg.mode === "bike") return <>{leg.minutes} Min mit dem Rad bis {leg.to}</>;
   const between = Math.max(leg.halts.length - 1, 1);
   return (
@@ -146,8 +146,9 @@ const minutesOf = (journey: Journey) => time(journey.arrive) - time(journey.leav
  */
 export function journeyTags(journeys: Journey[], best?: Journey): Map<Journey, string> {
   const tags = new Map<Journey, string>();
+  for (const journey of journeys) if (journey.rush) tags.set(journey, "Nur im Laufschritt");
   if (best) tags.set(best, "Am schnellsten da");
-  const shortest = journeys.reduce<Journey | undefined>((a, b) => (!a || minutesOf(b) < minutesOf(a) ? b : a), undefined);
+  const shortest = journeys.filter((journey) => !journey.rush).reduce<Journey | undefined>((a, b) => (!a || minutesOf(b) < minutesOf(a) ? b : a), undefined);
   if (shortest && shortest !== best && (!best || minutesOf(shortest) < minutesOf(best))) tags.set(shortest, "Kürzeste Fahrt");
   return tags;
 }
@@ -181,12 +182,20 @@ export function Timeline({ journeys, chosen, onPick, now, best }: TimelineProps)
                   +{journey.delay}
                 </span>
               )}
-              {tags.has(journey) && <span className="tag">{tags.get(journey)}</span>}
+              {tags.has(journey) && (
+                <span className="tag" data-rush={journey.rush || undefined}>
+                  {tags.get(journey)}
+                </span>
+              )}
             </span>
             <span className="row-facts">
               <b>{duration(journey.leave, journey.arrive)}</b>
               <span className="sub">
-                <span data-late={isLate(journey.delay) || undefined}>{clock(journey.leave)}</span> –{" "}
+                <span data-late={isLate(journey.delay) || undefined}>
+                  {otherDay(journey.leave, now) && `${otherDay(journey.leave, now)} `}
+                  {clock(journey.leave)}
+                </span>{" "}
+                –{" "}
                 <span data-late={isLate(journey.arrival_delay) || undefined}>{clock(journey.arrive)}</span>
               </span>
             </span>
@@ -236,7 +245,7 @@ export function Trip({ journey, others, now, theme, active, children, head = tru
           <div className="now">
             <span className="big leave" data-late={isLate(journey.delay) || undefined}>{clock(journey.leave)}</span>
             <span>
-              {START_LABEL[journey.legs[0].mode]} · {countdown(journey.leave, now)}
+              {journey.rush ? "Loslaufen, joggend" : START_LABEL[journey.legs[0].mode]} · {countdown(journey.leave, now)}
               <Punctuality minutes={journey.delay} />
               <br />
               <span className="sub">
@@ -251,7 +260,7 @@ export function Trip({ journey, others, now, theme, active, children, head = tru
             <li key={leg.start + leg.mode} data-mode={leg.mode} aria-current={sim.at?.leg === index ? "step" : undefined}>
               <time className="sub" data-late={isLate(leg.delay) || undefined}>{clock(leg.start)}</time>
               <span>
-                <LegLine leg={leg} current={sim.at?.leg === index ? sim.at.halt : null} />
+                <LegLine leg={leg} current={sim.at?.leg === index ? sim.at.halt : null} rush={journey.rush && index === 0} />
               </span>
             </li>
           ))}

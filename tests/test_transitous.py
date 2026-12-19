@@ -171,8 +171,12 @@ class TransitTest(unittest.TestCase):
     def test_tram_journeys_from_now(self):
         fake = FakeTransitous()
         found = _adapter(fake).journeys(HOME, HBF, "tram", DAY)
-        self.assertEqual([j.leave.strftime("%H:%M") for j in found], ["07:08", "07:18", "07:28", "07:38", "07:48"])
-        first = found[0]
+        # Die Bahn um 07:02 schafft man nur joggend (4 Min Weg in 2 Min): vorn, markiert
+        self.assertEqual([j.leave.strftime("%H:%M") for j in found], ["07:00", "07:08", "07:18", "07:28", "07:38"])
+        self.assertEqual([j.rush for j in found], [True, False, False, False, False])
+        self.assertEqual(found[0].legs[0].minutes, 2)
+        self.assertEqual(fake.plans()[0]["time"], (DAY - timedelta(minutes=10)).replace(tzinfo=ZONE).isoformat())
+        first = found[1]
         self.assertEqual([leg.mode for leg in first.legs], ["walk", "tram", "walk"])
         tram = first.legs[1]
         self.assertEqual((tram.line, tram.direction, len(tram.halts)), ("1", "Hauptbahnhof", 5))
@@ -180,6 +184,8 @@ class TransitTest(unittest.TestCase):
         # Uhrzeit je Halt: Einstieg und Ausstieg aus dem Abschnitt, dazwischen von MOTIS
         self.assertEqual([h.time.strftime("%H:%M") for h in tram.halts], ["07:12", "07:14", "07:16", "07:18", "07:21"])
         self.assertEqual(fake.plans()[0]["transitModes"], "TRAM,BUS")
+        # Bis 45 Min zu Fuß zur ersten Haltestelle (MOTIS nimmt sonst nur 15)
+        self.assertEqual((fake.plans()[0]["maxPreTransitTime"], fake.plans()[0]["maxPostTransitTime"]), ("2700", "2700"))
 
     def test_all_with_train(self):
         fake = FakeTransitous()
@@ -293,6 +299,34 @@ class TransitTest(unittest.TestCase):
     def test_unknown_mode(self):
         with self.assertRaises(JourneyError):
             _adapter(FakeTransitous()).journeys(HOME, HBF, "boot", DAY)
+
+
+class NearestStopTest(unittest.TestCase):
+    def test_nearest_by_distance_and_remembered(self):
+        calls = []
+
+        def answer(url, headers, body):
+            calls.append(urlparse(url).path)
+            # Nicht nach Entfernung sortiert, wie bei Transitous: der Bahnhof zuerst, obwohl weiter weg
+            return [{"type": "STOP", "name": "Musterstadt Hbf", "id": "demo_hbf", "lat": 50.003, "lon": 10.0,
+                     "modes": ["REGIONAL_RAIL"]},
+                    {"type": "STOP", "name": "Lindenallee", "id": "demo_linden", "lat": 50.0003, "lon": 10.0,
+                     "modes": ["TRAM"]}]
+
+        adapter = _adapter(answer)
+        here = Place("here:50,10", "Mein Standort", "address", 50.0, 10.0)
+        self.assertEqual(adapter.nearest_stop(here).id, "demo_linden")
+        self.assertEqual(adapter.nearest_stop(Place("here:x", "Mein Standort", "address", 50.0001, 10.0)).id,
+                         "demo_linden")
+        self.assertEqual(calls, ["/api/v1/reverse-geocode"])  # zweimal fast derselbe Punkt: eine Anfrage
+
+    def test_none_nearby_is_remembered_too(self):
+        calls = []
+        adapter = _adapter(lambda url, headers, body: calls.append(url) or [])
+        here = Place("here:50,10", "Mein Standort", "address", 50.0, 10.0)
+        self.assertIsNone(adapter.nearest_stop(here))
+        self.assertIsNone(adapter.nearest_stop(here))
+        self.assertEqual(len(calls), 1)
 
 
 class ErrorTest(unittest.TestCase):

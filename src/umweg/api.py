@@ -39,7 +39,8 @@ from pydantic import BaseModel, Field
 from umweg.config import Location, db_credentials
 from umweg.db_openboards import DbOpenBoards
 from umweg.demo import DEMO_DOORSTEP, HOME, DemoJourneys, DemoTrains, DemoTransit
-from umweg.journey import SAME_TRAIN, TRAIN, Journey, JourneyError, JourneyPort, Leg, best, fitting_modes, same_place, same_train
+from umweg.journey import (AT_STOP_KM, SAME_TRAIN, TRAIN, Journey, JourneyError, JourneyPort, Leg, best, distance_km,
+                           fitting_modes, same_place, same_train)
 from umweg.journey import Place as JourneyPlace
 from umweg.station_list import BUNDLED, StationList, plain_name
 from umweg.trains import Connection, Station, TrainError, TrainPort
@@ -161,6 +162,8 @@ def journey_json(journey: Journey) -> dict:
         # Minuten; None, wenn es keine Echtzeit gibt
         "delay": journey.delay,
         "arrival_delay": journey.arrival_delay,
+        # Nur im Laufschritt zu schaffen (der erste Fußweg ist joggend gerechnet)
+        "rush": journey.rush,
         "legs": [
             {"mode": leg.mode, "start": leg.start.isoformat(), "end": leg.end.isoformat(), "minutes": leg.minutes,
              "delay": leg.delay, "arrival_delay": leg.arrival_delay,
@@ -424,10 +427,13 @@ def create_app(sources: Sources | None = None) -> FastAPI:
         """
         depart = chosen_time(body.when) + timedelta(hours=body.shift)
         kinds = ["all", *(m for m in ("walk", "bike") if m in fitting)] if mode == "all" else [mode]
+        stop = at_stop(origin, destination) if mode in ("all", "tram") else None
 
         def ask(kind: str) -> list[Journey] | JourneyError:
+            # Bahn und Bus ab der Haltestelle, an der man steht; zu Fuß und Rad vom Standort selbst
+            start = stop if stop and kind not in ("walk", "bike") else origin
             try:
-                return sources.journeys.journeys(origin, destination, kind, depart, body.arrive)
+                return sources.journeys.journeys(start, destination, kind, depart, body.arrive)
             except JourneyError as error:
                 return error
 
@@ -441,7 +447,24 @@ def create_app(sources: Sources | None = None) -> FastAPI:
                     "error": missing[0]["reason"] if missing else "Keine Verbindung gefunden"}
         suggestion = best(found, sources.now(), body.arrive)
         return {"journeys": [journey_json(j) for j in found], "best": found.index(suggestion) if suggestion else None,
-                "missing": missing if mode == "all" else [], "error": None}
+                "missing": missing if mode == "all" else [], "error": None,
+                "start_stop": {"name": stop.name, "meters": round(distance_km(stop, origin) * 1000)} if stop else None}
+
+    def at_stop(origin: JourneyPlace, destination: JourneyPlace) -> JourneyPlace | None:
+        """Steht man mit "Mein Standort" an einer Haltestelle (bis `AT_STOP_KM`), beginnt die Suche dort.
+
+        Sonst rechnet Transitous einen Fußweg vom (oft etwas ungenauen) Standort zur Haltestelle, und eine
+        Bahn, die gleich kommt, gilt als nicht mehr erreichbar.
+        """
+        if not origin.id.startswith("here:"):
+            return None
+        try:
+            stop = sources.journeys.nearest_stop(origin)
+        except JourneyError:
+            return None  # dann eben mit Fußweg, wie bisher
+        if stop is None or distance_km(stop, origin) > AT_STOP_KM or same_place(stop, destination):
+            return None
+        return stop
 
     def train_halts(origin: JourneyPlace, destination: JourneyPlace, line: str,
                     at: datetime | None, actual: datetime | None) -> dict:

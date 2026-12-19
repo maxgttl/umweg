@@ -8,7 +8,7 @@ die App vorschlägt, steht hier im Kern und ist ohne Netz testbar.
 
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Protocol
 
@@ -26,6 +26,12 @@ SAME_PLACE_KM = 0.15
 TRAIN = "train"
 # So weit darf die Abfahrt bei zwei Quellen auseinanderliegen und doch derselbe Zug sein
 SAME_TRAIN = timedelta(minutes=2)
+# Joggend braucht man für den ersten Fußweg etwa die Hälfte der Gehzeit (9 statt 4,5 km/h) …
+RUN_FACTOR = 0.5
+# … und spart darum höchstens so viel: So weit vor der gewünschten Zeit sucht der Adapter schon.
+RUN_AHEAD = timedelta(minutes=10)
+# Steht man so nah (km) an einer Haltestelle, beginnt die Suche dort statt mit einem Fußweg dorthin.
+AT_STOP_KM = 0.08
 
 
 class JourneyError(Exception):
@@ -97,6 +103,8 @@ class Journey:
 
     mode: str
     legs: tuple[Leg, ...]
+    # Nur im Laufschritt zu schaffen: Der erste Fußweg ist schon joggend gerechnet (siehe `rushed`).
+    rush: bool = False
 
     @property
     def leave(self) -> datetime:
@@ -137,6 +145,10 @@ class JourneyPort(Protocol):
         """
         ...
 
+    def nearest_stop(self, near: Place) -> Place | None:
+        """Die Haltestelle (oder der Bahnhof) am nächsten an `near`, nach Luftlinie; None, wenn keine bekannt."""
+        ...
+
 
 def distance_km(a: Location | Place, b: Location | Place) -> float:
     """Luftlinie nach der Haversine-Formel."""
@@ -163,10 +175,32 @@ def best(journeys: list[Journey], now: datetime, arrive: bool = False) -> Journe
     Mit gewünschter Ankunft (`arrive`) umgekehrt: spätestes Losgehen, bei Gleichstand früher da.
     """
     now = now.replace(second=0, microsecond=0)  # wer um 20:30:40 schaut, schafft "los um 20:30" noch
-    reachable = [journey for journey in journeys if journey.leave >= now]
+    reachable = [journey for journey in journeys if journey.leave >= now and not journey.rush]
     if arrive:
         return max(reachable, key=lambda j: (j.leave, -j.arrive.timestamp()), default=None)
     return min(reachable, key=lambda j: (j.arrive, -j.leave.timestamp()), default=None)
+
+
+def rushed(journeys: list[Journey], reachable: list[Journey], depart: datetime) -> Journey | None:
+    """Die Verbindung, die man gehend nicht mehr schafft, joggend aber schon.
+
+    Sie fängt mit einem Fußweg zur ersten Fahrt an; joggend dauert der `RUN_FACTOR` so lang. Sie zählt nur,
+    wenn sie früher ankommt als alles, was man gehend schafft (`reachable`); sonst lohnt das Rennen nicht.
+    Zurück kommt sie mit dem Fußweg ab `depart` im Laufschritt, sonst None.
+    """
+    soonest = min((j.arrive for j in reachable), default=None)
+    found: Journey | None = None
+    for journey in journeys:
+        if journey.leave >= depart or len(journey.legs) < 2 or (soonest and journey.arrive >= soonest):
+            continue
+        walk, ride = journey.legs[0], journey.legs[1]
+        run = timedelta(minutes=max(1, math.ceil(walk.minutes * RUN_FACTOR)))
+        if walk.mode != "walk" or not ride.line or depart + run > ride.start:
+            continue
+        if found is None or journey.arrive < found.arrive:
+            found = replace(journey, legs=(replace(walk, start=depart, end=depart + run), *journey.legs[1:]),
+                            rush=True)
+    return found
 
 
 def latest_arriving(journeys: list[Journey], by: datetime, count: int = 4) -> list[Journey]:

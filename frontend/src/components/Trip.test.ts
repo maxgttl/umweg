@@ -25,6 +25,15 @@ describe("journeyTags: was am schnellsten ist", () => {
     expect(journeyTags([b, a], a).size).toBe(1);
   });
 
+  test("im Laufschritt: eigene Markierung, zählt nicht als kürzeste", () => {
+    const rush = { ...journey("07:00", "07:08"), rush: true }; // nur joggend zu schaffen
+    const walk = journey("07:10", "07:30");
+    const tags = journeyTags([rush, walk], walk);
+    expect(tags.get(rush)).toBe("Nur im Laufschritt");
+    expect(tags.get(walk)).toBe("Am schnellsten da");
+    expect(tags.size).toBe(2);
+  });
+
   test("ohne Vorschlag: nur die kürzeste", () => {
     const a = journey("07:00", "07:30");
     const b = journey("07:05", "07:15");
